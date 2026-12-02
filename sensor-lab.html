@@ -16,13 +16,13 @@
 
   <meta name="description" content="Gazela Spiner Sensor Lab — podgląd danych sensora, rejestracja gestów i diagnostyka połączenia.">
 
-  <title>Gazela Spiner Sensor Lab V65.6.8</title>
+  <title>Gazela Spiner Sensor Lab V65.7.0 R2</title>
 
   <link
 
     rel="stylesheet"
 
-    href="css/style.css?v=65.6.8"
+    href="css/style.css?v=65.7.0-r2"
 
   >
 
@@ -84,8 +84,8 @@
        V64 — SESSION MODE / EXPERIMENTAL STAGE A
        ===================================================== -->
 <section class="card v64-session" id="v64SessionMode" aria-labelledby="v64Title">
-  <div class="v64-title-row"><div><h2 id="v64Title">GAZELA SESSION — V65.6.8</h2><p>LIVE RAW 400 Hz • MULTICLASS V2 • V3 SHADOW AUDIO • FAST CONTACT AUDIO • LOCAL STORAGE</p></div><span class="v64-prototype">PROTOTYPE</span></div>
-  <p class="v64-warning"><strong>Wersja eksperymentalna:</strong> LIVE RAW400 współpracuje z firmware V29.2.8 przez BLE. Retransmisja jest domyślnie wyłączona. Nowe oceny V2 to wyłącznie diagnostyka, a nie potwierdzone rozpoznanie ruchu. Kompletność musi być zweryfikowana. Detektory działają na pełnych próbkach 400 Hz w Chrome na Androidzie. Zapisujemy pakiety lokalnie w IndexedDB; brak gwarancji braku utraty danych podczas rozłączenia lub działania w tle.</p>
+  <div class="v64-title-row"><div><h2 id="v64Title">GAZELA SESSION — V65.7.0 R2</h2><p>LIVE RAW 400 Hz • MULTICLASS V2 • V3 SHADOW AUDIO • FAST CONTACT AUDIO • LOCAL STORAGE</p></div><span class="v64-prototype">PROTOTYPE</span></div>
+  <p class="v64-warning"><strong>Wersja eksperymentalna:</strong> LIVE RAW400: zintegrowany firmware V29.3.0-R2 przez BLE. Retransmisja jest domyślnie wyłączona. Nowe oceny V2 to wyłącznie diagnostyka, a nie potwierdzone rozpoznanie ruchu. Kompletność musi być zweryfikowana. Detektory działają na pełnych próbkach 400 Hz w Chrome na Androidzie. Zapisujemy pakiety lokalnie w IndexedDB; brak gwarancji braku utraty danych podczas rozłączenia lub działania w tle.</p>
   <div class="v64-top-settings">
     <label>TRYB SESJI<select id="v64Mode"><option value="ble400">LIVE BLE RAW 400 Hz + AUTO CONTACT/GEST</option><option value="replay">REPLAY RAW 400 Hz • CSV</option></select></label>
     <label>WZORZEC GESTU<select id="v64Reference"><option value="">BRAK ZAPISANEGO WZORCA — tylko dotychczasowy detektor</option></select></label>
@@ -1354,8 +1354,41 @@ USER MODE: połączenie treningowe z sensorem przez Bluetooth LE.
     </div>
     <div class="gazela-tx-verified"><span>VERIFIED TX POWER</span><strong id="gazelaTxVerified">—</strong></div>
     <p id="gazelaTxStatus" class="measurement-status" role="status" aria-live="polite">Połącz sensor, następnie odczytaj moc.</p>
-    <p class="card-description">Wymaga V29.2.9. Potwierdzenie oznacza odczyt stanu kontrolera, nie niezależny pomiar mocy RF. Zmiana podczas RAW400 jest zablokowana w tej wersji.</p>
+    <p class="card-description">Wymaga V29.2.9 lub nowszego. Potwierdzenie oznacza odczyt stanu kontrolera, nie niezależny pomiar mocy RF. Zmiana podczas RAW400 jest zablokowana w tej wersji.</p>
   </section>
+
+<!-- GAZELA V65.7.0 BLE LINK INTEGRATION R1 -->
+<section class="card gazela-link-r1" id="gazelaLinkPanel" aria-labelledby="gazelaLinkTitle">
+  <div class="glr1-heading"><div><h2 id="gazelaLinkTitle">BLE LINK CONTROL &amp; DIAGNOSTICS</h2><p class="card-description">V65.7.0 / V29.3.0 • D4.4–D4.7 • EXPERIMENTAL</p></div><strong id="glr1Badge" data-state="idle">DISCONNECTED</strong></div>
+  <div class="glr1-summary">
+    <div><span>TX PHY</span><strong id="glr1TxPhy">—</strong></div>
+    <div><span>RX PHY</span><strong id="glr1RxPhy">—</strong></div>
+    <div><span>RSSI • TELEFON → SENSOR</span><strong id="glr1Rssi">—</strong></div>
+    <div><span>AFH • KANAŁY</span><strong id="glr1Afh">—</strong></div>
+    <div><span>CONNECTION INTERVAL</span><strong id="glr1Ci">—</strong></div>
+    <div><span>ATT MTU / RAW NOTIFY</span><strong id="glr1Mtu">—</strong></div>
+    <div><span>DLE TX / RX</span><strong id="glr1Dle">—</strong></div>
+    <div><span>TX POWER • ODCZYT</span><strong id="glr1Power">—</strong></div>
+  </div>
+  <div class="glr1-controls" role="group" aria-label="Ustawienia połączenia BLE">
+    <button type="button" data-glr1-op="B" disabled>APPLY B1 • LE 1M / +8 dBm</button>
+    <button type="button" data-glr1-op="1" disabled>LE 1M • REFERENCE</button>
+    <button type="button" data-glr1-op="2" disabled>LE 2M • HIGH SPEED</button>
+    <button type="button" data-glr1-op="3" disabled>LE CODED • PREFER S=2</button>
+    <button type="button" data-glr1-op="4" disabled>LE CODED • PREFER S=8</button>
+    <button id="glr1Read" type="button" class="secondary" disabled>READ LINK</button>
+    <button id="glr1Export" type="button" class="secondary" disabled>EXPORT LINK JSON</button>
+  </div>
+  <label class="glr1-check"><input id="glr1Auto" type="checkbox" checked> Automatyczny odczyt tylko poza pomiarem (co 2 s)</label>
+  <label class="glr1-check"><input id="glr1Benchmark" type="checkbox"> Auto STOP po około 60 s od STREAM,STARTED (tylko SESSION TRANSPORT ONLY; uruchom pomiar w SESSION).</label>
+  <p id="glr1Status" class="measurement-status" role="status" aria-live="polite">Połącz GAZELA SENSOR. Wymaga V29.3.0. Nie zmieniaj PHY w czasie akwizycji RAW.</p>
+  <div class="glr1-sub"><span id="glr1Request">Żądanie: —</span><span id="glr1Freshness">Odczyt: —</span></div>
+  <p class="card-description">B1: CI 7,5 ms, latency 0, timeout 5000 ms, DLE TX/RX 251 B, ATT MTU ≥ 247, LE 1M, TX +8 dBm. Po reconnect firmware wraca do LE 1M i przywraca ostatnią potwierdzoną moc w RAM (domyślnie +8). Web Bluetooth nie wymusza MTU; RAW12 nadal wymaga testu pełnej ramki 158 B. S=2/S=8 są preferencjami, nie zweryfikowanym kodowaniem każdego pakietu.</p>
+  <details class="glr1-details"><summary>RADIO / HCI — bieżące liczniki</summary><dl id="glr1Radio" class="glr1-list"><dt>Stan</dt><dd>Brak danych</dd></dl></details>
+  <details class="glr1-details" open><summary>RAW400 — ostatnia sesja / FIFO / QUEUE / PUMP</summary><dl id="glr1Raw" class="glr1-list"><dt>Stan</dt><dd>Brak zakończonego pomiaru</dd></dl><p class="card-description">Dane firmware są zamrażane przy STOP lub przerwaniu; odczyt po zakończeniu pomiaru. Liczniki radiowe nie są liczbą utraconych powiadomień. Kompletność na telefonie weryfikuje niezależny odbiornik RAW400 (SEQ, CRC, STOP &amp; DRAIN). Odczyty RSSI=0 wykluczamy ze średniej jako SUSPECT_ZERO.</p></details>
+</section>
+
+
 
   <!-- =====================================================
 
@@ -1625,7 +1658,7 @@ USER MODE: połączenie treningowe z sensorem przez Bluetooth LE.
 
 </footer>
 
-<script src="js/app.js?v=65.6.8"></script>
+<script src="js/app.js?v=65.7.0-r2"></script>
 
 </body>
 
