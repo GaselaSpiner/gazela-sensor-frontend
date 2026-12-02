@@ -1,3 +1,4 @@
+// app.js — GAZELA SENSOR LAB V65.7.0 R2 BLE LINK INTEGRATION (V65.6.8 base retained)
 // app.js — GAZELA SENSOR LAB V65.6.8 BLE TX POWER CONTROL (V65.6.7 V3 SHADOW AUDIO retained)
 // V63: comparator uses one common fitted Y rotation for ACC+GYRO and both taps.
 // V62: serialize BLE command writes; start packet timeout only after write completion;
@@ -116,7 +117,7 @@ function gazelaTxRefresh(){
         gazelaTxClearPending();g.transport=transport;g.verified=null;
         g.message=transport?'Połączono. Odczytaj aktualną moc TX.':'Sensor rozłączony.';
     }
-    const locked=!transport||!!g.pending||gazelaTxBusy();
+    const locked=!transport||!!g.pending||gazelaTxBusy()||!!window.GazelaLinkR1?.txBlocked?.();
     for(const el of document.querySelectorAll('#gazelaTxPanel [data-tx-level]')){
         el.disabled=locked;
         el.setAttribute('aria-pressed',String(Number(el.dataset.txLevel)===g.selected));
@@ -129,7 +130,7 @@ function gazelaTxRefresh(){
 }
 async function gazelaTxSend(operation){
     gazelaTxRefresh();const g=gazelaTxUi;
-    if(!g.transport||g.pending||gazelaTxBusy())return;
+    if(!g.transport||g.pending||gazelaTxBusy()||window.GazelaLinkR1?.txBlocked?.())return;
     const transport=g.transport;const id=g.nextId=g.nextId%65535+1;
     const pending={id,operation,transport};g.pending=pending;
     if(operation!=='?')g.selected=Number(operation);
@@ -1435,7 +1436,8 @@ class WebBluetoothTransport
             }
             if (command.startsWith('R') && replayEpoch !== (this.rawReplayEpoch || 0)) return false;
             if (stillCurrent && !stillCurrent()) return false;
-            if (typeof this.commandCharacteristic.writeValueWithResponse === "function") {
+            window.GazelaLinkR1?.guardStart?.(command);
+        if (typeof this.commandCharacteristic.writeValueWithResponse === "function") {
                 await this.commandCharacteristic.writeValueWithResponse(data);
             } else {
                 await this.commandCharacteristic.writeValue(data);
@@ -2635,6 +2637,7 @@ async function connectSensor(kind = selectedTransport) {
 // START MEASUREMENT
 // ========================================================
 async function startMeasurement() {
+    if(window.GazelaLinkR1?.startBlocked?.()||gazelaTxUi.rawBusy){addSerialLine("BLE LINK / RAW busy — measurement blocked.","serial-info");return;}
     if (gazelaTxUi.pending) { addSerialLine("TX verification pending.","serial-info"); return; }
     if (contactIsBusy()) { addSerialLine("Measurement blocked: HR400 capture in progress.","serial-info"); return; }
     if (!bleTransport) {
@@ -3498,6 +3501,7 @@ function contactEndSession() {
     contactRefresh();
 }
 async function contactStart(purpose = "contact", gestureKind = null) {
+    if(window.GazelaLinkR1?.startBlocked?.()||gazelaTxUi.pending||gazelaTxUi.rawBusy){contactSetStatus("BLE LINK / RAW busy — poczekaj na zakończenie konfiguracji lub sesji.");return;}
     // Existing click listener passes a DOM event, so only the explicit string selects gesture capture.
     purpose = ["gesture","comparator"].includes(purpose) ? purpose : "contact";
     if ((purpose === "contact" && (!contactSession.active || contactSession.trials.length >= CONTACT_MAX_TRIALS)) || (purpose !== "contact" && !window.GazelaSignatureLab) || !contactTransportReady() || measuring || contactIsBusy()) return;
@@ -5195,7 +5199,7 @@ async function dbGet(store,key){const db=await dbOpen();return new Promise((reso
 async function dbAll(store){const db=await dbOpen();return new Promise((resolve,reject)=>{const tx=db.transaction(store,'readonly'),r=tx.objectStore(store).getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
 function queueWrite(work){if(!s)return;const ref=s;
  ref.writeTail=(ref.writeTail||Promise.resolve()).then(work).catch(e=>{ref.storageError=String(e);ref.diagnostics.push({kind:'STORAGE_ERROR',error:String(e),at:new Date().toISOString()});say('BŁĄD ZAPISU LOKALNEGO. Zatrzymano sesję: '+e.message,'error');if(ref.state==='recording')void stop('STORAGE_ERROR');});}
-function smallManifest(ref){return {id:ref.id,schema:'gazela.continuous.v65',version:'V65.6.8_TX_POWER_CONTROL',gestureV3Shadow:{...GAZELA_GESTURE_V3_SHADOW,audioEnabled:!!ui.sound?.checked&&!!ui.v3Audio?.checked},classPipeline:{...GAZELA_CLASS_PIPELINE_POLICY,version:GAZELA_CLASS_PIPELINE_VERSION},doubleTapAudioGate:{version:GAZELA_DOUBLE_TAP_AUDIO_GATE_VERSION,enabled:true,validated:false,configuration:GAZELA_MULTICLASS_PILOT},multiclassShadow:{...(ref.multiclass?.summary(ref.events)||ref.multiclassShadow||{version:GAZELA_MULTICLASS_SHADOW_VERSION,validated:false}),pairs:ref.multiclass?.pairs||ref.multiclassShadow?.pairs||[],thresholds:GAZELA_MULTICLASS_PILOT},gestureDetectorV2:{version:GAZELA_GESTURE_V2_VERSION,mode:'REFERENCE_SCORE_USED_BY_EXPERIMENTAL_AUDIO_GATE_NO_ACCEPT',thresholdValidated:false},contactDetectorV2:{mode:'IMPULSE_ROLE_DIAGNOSTICS',ballContactClassification:'NOT_VALIDATED'},rawSamplesPerFrame:ref.rawSamplesPerFrame||8,mtuProbe:ref.mtuProbe||null,mode:ref.mode,state:ref.state,startedAt:ref.startedAt,endedAt:ref.endedAt,stopReason:ref.stopReason,source:ref.sourceName,firstSeq:ref.firstSeq,lastSeq:ref.lastSeq,sampleCount:ref.samples,frames:ref.frames,parts:ref.parts,gaps:ref.gaps,missingSamples:ref.missingSamples,crcErrors:ref.crcErrors,decoderErrors:ref.decoderErrors,referenceId:ref.referenceId,referenceName:ref.referenceName,events:ref.multiclass?.cleanupForExport(ref.events)||ref.events,manual:ref.manual,diagnostics:ref.diagnostics.slice(-400),storageError:ref.storageError,retransmissionEnabled:!!ref.retransmissionEnabled,replayRequests:ref.replayRequests||0,recoveredFrames:ref.recoveredFrames||0,duplicates:ref.duplicates||0,receiverFrames:ref.rxFrames||0,transportOnly:!!ref.transportOnly,firmwareStop:ref.firmwareStop||null,drainStatus:ref.drainStatus||null,stopIntegrity:ref.stopIntegrity||null,startSequence:ref.startSequence??null,finalExpectedSeq:ref.finalExpectedSeq??null,stopCommandAcknowledged:!!ref.stopAckSeen,stopButtonPressedAt:ref.stopButtonPressedAt||null,stopAcknowledgementTimedOut:!!ref.stopAckTimedOut,emergencyStop:!!ref.emergencyStop,quantization:'ACC 0.001g, GYRO 0.1deg/s; nominal 2.5ms; not hardware SensorTime'};}
+function smallManifest(ref){return {id:ref.id,schema:'gazela.continuous.v65',version:'V65.7.0-R2_BLE_LINK_INTEGRATION',gestureV3Shadow:{...GAZELA_GESTURE_V3_SHADOW,audioEnabled:!!ui.sound?.checked&&!!ui.v3Audio?.checked},classPipeline:{...GAZELA_CLASS_PIPELINE_POLICY,version:GAZELA_CLASS_PIPELINE_VERSION},doubleTapAudioGate:{version:GAZELA_DOUBLE_TAP_AUDIO_GATE_VERSION,enabled:true,validated:false,configuration:GAZELA_MULTICLASS_PILOT},multiclassShadow:{...(ref.multiclass?.summary(ref.events)||ref.multiclassShadow||{version:GAZELA_MULTICLASS_SHADOW_VERSION,validated:false}),pairs:ref.multiclass?.pairs||ref.multiclassShadow?.pairs||[],thresholds:GAZELA_MULTICLASS_PILOT},gestureDetectorV2:{version:GAZELA_GESTURE_V2_VERSION,mode:'REFERENCE_SCORE_USED_BY_EXPERIMENTAL_AUDIO_GATE_NO_ACCEPT',thresholdValidated:false},contactDetectorV2:{mode:'IMPULSE_ROLE_DIAGNOSTICS',ballContactClassification:'NOT_VALIDATED'},rawSamplesPerFrame:ref.rawSamplesPerFrame||8,mtuProbe:ref.mtuProbe||null,mode:ref.mode,state:ref.state,startedAt:ref.startedAt,endedAt:ref.endedAt,stopReason:ref.stopReason,source:ref.sourceName,firstSeq:ref.firstSeq,lastSeq:ref.lastSeq,sampleCount:ref.samples,frames:ref.frames,parts:ref.parts,gaps:ref.gaps,missingSamples:ref.missingSamples,crcErrors:ref.crcErrors,decoderErrors:ref.decoderErrors,referenceId:ref.referenceId,referenceName:ref.referenceName,events:ref.multiclass?.cleanupForExport(ref.events)||ref.events,manual:ref.manual,diagnostics:ref.diagnostics.slice(-400),linkIntegrationVersion:'V65.7.0-R2',bleLinkBefore:ref.bleLinkBefore||null,bleLinkAfter:ref.bleLinkAfter||null,bleLinkAudit:ref.bleLinkAudit||null,bleLinkBench:!!ref.bleLinkBench,storageError:ref.storageError,retransmissionEnabled:!!ref.retransmissionEnabled,replayRequests:ref.replayRequests||0,recoveredFrames:ref.recoveredFrames||0,duplicates:ref.duplicates||0,receiverFrames:ref.rxFrames||0,transportOnly:!!ref.transportOnly,firmwareStop:ref.firmwareStop||null,drainStatus:ref.drainStatus||null,stopIntegrity:ref.stopIntegrity||null,startSequence:ref.startSequence??null,finalExpectedSeq:ref.finalExpectedSeq??null,stopCommandAcknowledged:!!ref.stopAckSeen,stopButtonPressedAt:ref.stopButtonPressedAt||null,stopAcknowledgementTimedOut:!!ref.stopAckTimedOut,emergencyStop:!!ref.emergencyStop,quantization:'ACC 0.001g, GYRO 0.1deg/s; nominal 2.5ms; not hardware SensorTime'};}
 function saveManifest(ref){if(ref.mode!=='ble400')return;queueWrite(()=>dbPut('sessions',smallManifest(ref)));}
 function flushPackets(ref){if(ref.mode!=='ble400'||!ref.pending.length)return;const packets=ref.pending;ref.pending=[];const part=ref.parts++;
  queueWrite(async()=>{await dbPut('chunks',{sessionId:ref.id,part,packets});await dbPut('sessions',smallManifest(ref));});}
@@ -5267,12 +5271,12 @@ function updateAudioVolume(){
 }
 function controls(){const run=s?.state==='recording',stopping=s?.state==='stopping',busy=run||stopping||rawPreflightBusy,connected=!!(bleTransport?.running&&bleTransport.raw400Characteristic);
  gazelaTxUi.rawBusy=busy;gazelaTxRefresh();
- ui.start.disabled=busy||(ui.mode.value==='ble400'&&!connected)||(ui.mode.value==='replay'&&!source);
+ ui.start.disabled=busy||(ui.mode.value==='ble400'&&(!connected||!!window.GazelaLinkR1?.startBlocked?.()))||(ui.mode.value==='replay'&&!source);
  // The second press is an explicit emergency STOP, never a disabled control.
  ui.stop.disabled=!busy;ui.stop.textContent=stopping?'AWARYJNY STOP / ROZŁĄCZ BLE':'STOP SESSION';
  ui.stop.classList.toggle('v652-stopping',!!stopping);
  ui.markC.disabled=!run;ui.markG.disabled=!run;if(ui.markF)ui.markF.disabled=!run;ui.undo.disabled=!s?.manual?.length;
- ui.exp.disabled=!s||busy;ui.mode.disabled=run;ui.import.disabled=run;ui.reference.disabled=run;ui.rate.disabled=run;if(ui.transportOnly)ui.transportOnly.disabled=run;if(ui.retransmission)ui.retransmission.disabled=busy;if(ui.packetMode)ui.packetMode.disabled=busy||rawPreflightBusy;
+ ui.exp.disabled=!s||busy||!!window.GazelaLinkR1?.postPending?.();ui.mode.disabled=run;ui.import.disabled=run;ui.reference.disabled=run;ui.rate.disabled=run;if(ui.transportOnly)ui.transportOnly.disabled=run;if(ui.retransmission)ui.retransmission.disabled=busy;if(ui.packetMode)ui.packetMode.disabled=busy||rawPreflightBusy;
  if(ui.recover)ui.recover.disabled=run;
 }
 // BEGIN V65.6.5 — DOUBLE TAP AUDIO GATE V1 + MULTICLASS V2
@@ -5789,7 +5793,7 @@ function onStreamMessage(msg){
  if(!s||s.mode!=='ble400')return;
  if(msg.startsWith('STREAM,STARTED,')){
   const parts=msg.split(','),first=Number(parts[6]),n=Number(parts[3]),len=Number(parts[4]);
-   if(Number.isSafeInteger(first)&&first>0){s.startSequence=first;}
+   if(Number.isSafeInteger(first)&&first>0){s.startSequence=first;if(s.bleLinkBench&&!Number.isFinite(s.linkBenchmarkStartPerf))s.linkBenchmarkStartPerf=performance.now();}
    s.diagnostics.push({kind:'STREAM_STARTED_FORMAT',samplesPerFrame:n,frameBytes:len,firmware:parts[5]});
    if(n!==s.rawSamplesPerFrame||len!==(14+12*n)){
      s.diagnostics.push({kind:'FORMAT_MISMATCH',expected:s.rawSamplesPerFrame,received:n,frameBytes:len});
@@ -5831,9 +5835,10 @@ function pressFalse(){
 function pressLabel(type){if(!s||s.state!=='recording')return;const perf=performance.now();const mark={id:'M'+(s.manual.length+1),type,pressedAt:new Date().toISOString(),pressMonotonicMs:perf,pressStreamTimeMs:perf-(s.mode==='ble400'&&s.firstPacketPerf!==null?s.firstPacketPerf:s.perfStart),nearestReceivedSequence:s.lastSeq,nearestReceivedRawTimeMs:s.lastSampleTime,eventTimeMs:null,eventSequence:null,linkedEventId:null,status:'UNLINKED',note:'PRESS TIME != PHYSICAL EVENT TIME; sync uncertainty includes BLE latency'};
  s.manual.push(mark);if(navigator.vibrate)navigator.vibrate(25);if(s.mode==='ble400')saveManifest(s);render(true);}
 async function start(){const mode=ui.mode.value;
+  if(mode==='ble400'&&window.GazelaLinkR1?.startBlocked?.()){say('BLE LINK: poczekaj na weryfikację konfiguracji lub reconnect.','warn');return;}
  if(mode==='ble400'&&!(bleTransport?.raw400Characteristic&&bleTransport.running)){say('Połącz Arduino V29.2.8 przez BLE. Wymagana charakterystyka RAW400 (0004).','error');return;}
  if(mode==='replay'&&!source){say('Wczytaj prawdziwy CSV 400 Hz.','error');return;}
- if(gazelaTxUi.pending){say('Poczekaj na potwierdzenie TX.','warn');return;}
+ if(gazelaTxUi.pending||measuring||contactIsBusy()){say('Poczekaj na potwierdzenie TX lub zakończenie poprzedniego pomiaru.','warn');return;}
  if(s?.state==='recording'||rawPreflightBusy)return;
  if(ui.sound.checked)try{initSessionAudio();}catch(e){console.warn(e);}
  let preflightInfo=null;
@@ -5844,7 +5849,8 @@ async function start(){const mode=ui.mode.value;
    catch(e){say('Nie uruchomiono RAW12: '+String(e.message||e),'error');return;}
    finally{rawPreflightBusy=false;controls();}
  }
- const ref=s=newSession(mode);ref.mtuProbe=preflightInfo;if(ui.falseStatus)ui.falseStatus.textContent='FALSE: oznacz ostatni błędny dźwięk AUTO (CONTACT, JACKPOT lub V3 SHADOW); po STOP sprawdź sugerowane powiązanie.';controls();render(true);
+ const ref=s=newSession(mode);ref.mtuProbe=preflightInfo;
+  if(mode==='ble400'){ref.bleLinkBefore=window.GazelaLinkR1?.snapshot?.()??null;ref.bleLinkBench=!!ref.transportOnly&&!!window.GazelaLinkR1?.benchmarkEnabled?.();}if(ui.falseStatus)ui.falseStatus.textContent='FALSE: oznacz ostatni błędny dźwięk AUTO (CONTACT, JACKPOT lub V3 SHADOW); po STOP sprawdź sugerowane powiązanie.';controls();render(true);
  if(navigator.wakeLock?.request){void navigator.wakeLock.request('screen').then(lock=>{if(s&&s.state==='recording')s.wakeLock=lock;else void lock.release();}).catch(e=>{console.info('V65 wake lock unavailable',e);});}
  if(mode==='ble400'){
   try{if(!('indexedDB'in window))throw Error('IndexedDB niedostępne');await dbOpen();if(navigator.storage?.persist)void navigator.storage.persist();
@@ -5856,7 +5862,9 @@ async function start(){const mode=ui.mode.value;
    if(s!==ref||ref.state!=='recording'||issued===false)return;
    say(requestedMode+' wysłano. RAW'+ref.rawSamplesPerFrame+' (RAMKI '+(14+12*ref.rawSamplesPerFrame)+' B) • retransmisja '+(ref.retransmissionEnabled?'ON':'OFF')+'.','warn');
    timer=setInterval(()=>{if(s!==ref||ref.state!=='recording')return;
-    drainOrdered(s);
+    
+       if(ref.bleLinkBench&&Number.isFinite(ref.linkBenchmarkStartPerf)&&performance.now()-ref.linkBenchmarkStartPerf>=60000){void stop('LINK_BENCHMARK_60S');return;}
+       drainOrdered(s);
     if(performance.now()-s.lastPacketPerf>3500){void stop('RAW_TIMEOUT');say('RAW 400 Hz przerwany — STOP. Sprawdź BLE/MTU i eksport.','error');}
     else if(performance.now()-renderAt>500){renderAt=performance.now();render();}
    },150);
@@ -5936,7 +5944,8 @@ async function finalizeStop(ref){
    const fields=(ref.firmwareStop||'').split(',');
    const firmwarePending=Number(fields[6]);
    const firmwareLost=Number(fields[3]);
-   const complete=!!ref.stopAckSeen&&ref.finalExpectedSeq!==null&&
+   const ackSent=Number(fields[2]),ackBoundary=Number(fields[9]);
+     const complete=!!ref.stopAckSeen&&Number.isSafeInteger(ackSent)&&ackSent>0&&ackSent===ref.samples&&Number.isSafeInteger(ackBoundary)&&ackBoundary>0&&ackBoundary===ref.finalExpectedSeq&&ref.finalExpectedSeq!==null&&
      ref.nextSeq===ref.finalExpectedSeq&&ref.missingSamples===0&&
      ref.crcErrors===0&&ref.decoderErrors===0&&ref.storageError===null&&
      firmwarePending===0&&firmwareLost===0;
@@ -5944,7 +5953,8 @@ async function finalizeStop(ref){
      nextReceivedSeq:ref.nextSeq,missingSamples:ref.missingSamples,
      firmwarePending,firmwareLost,crcErrors:ref.crcErrors,
      decoderErrors:ref.decoderErrors};
-   saveManifest(ref);
+   window.GazelaLinkR1?.afterSession?.(ref,saveManifest);
+    saveManifest(ref);
    // Most writes finish quickly; do not claim success on an IndexedDB error.
    // On a stalled write show a warning and allow the user to recover/export.
    const saved=await Promise.race([
@@ -6122,7 +6132,7 @@ function zip(files){
  const end=new Uint8Array([...contactU32(0x06054b50),...contactU16(0),...contactU16(0),...contactU16(files.length),...contactU16(files.length),...contactU32(size),...contactU32(offset),...contactU16(0)]);
  return new Blob([...parts,...central,end],{type:'application/zip'});
 }
-async function exportSession(){if(!s||s.state==='recording'||s.state==='stopping')return;const ref=s;ui.exp.disabled=true;
+async function exportSession(){if(!s||s.state==='recording'||s.state==='stopping'||window.GazelaLinkR1?.postPending?.())return;const ref=s;ui.exp.disabled=true;
  try{if(ref.writeTail)await ref.writeTail;let raw=null,meta=smallManifest(ref);
   const files=[['session.json',JSON.stringify(meta,null,2)+'\n'],['auto_events.json',JSON.stringify(ref.events,null,2)+'\n'],['manual_labels.json',JSON.stringify(ref.manual,null,2)+'\n'],['manual_labels.csv',csv([['id','type','pressedAt','pressStreamTimeMs','nearestReceivedSequence','nearestReceivedRawTimeMs','eventTimeMs','eventSequence','linkedEventId','status','verdict','suggestedEventId','suggestedEventType','suggestedEventSequence','suggestedEventTimeMs','suggestedCueAgeMs','nearbyCueEventIds'],...ref.manual.map(m=>[m.id,m.type,m.pressedAt,m.pressStreamTimeMs,m.nearestReceivedSequence,m.nearestReceivedRawTimeMs,m.eventTimeMs,m.eventSequence,m.linkedEventId,m.status,m.verdict,m.suggestedEventId,m.suggestedEventType,m.suggestedEventSequence,m.suggestedEventTimeMs,m.suggestedCueAgeMs,(m.nearbyCueEventIds||[]).join('|')])])],
      ['gesture_v2_scores.csv',csv([['eventId','time_ms','tap1_seq','tap2_seq','referenceId','timeGap_ms','score_0_100','timing','accShape','gyroShape','dynamics','deltaRatio','status'],...ref.events.filter(e=>e.type.startsWith('GESTURE')).map(e=>[e.id,e.time_ms,e.tap1_seq,e.tap2_seq,e.referenceId,e.gap_ms,e.signatureV2?.score,e.signatureV2?.components?.timing,e.signatureV2?.components?.accShape,e.signatureV2?.components?.gyroShape,e.signatureV2?.components?.dynamics,e.signatureV2?.components?.deltaRatio,e.signatureV2?.status])])],
@@ -6156,7 +6166,7 @@ ui.start.onclick=()=>void start();ui.stop.onclick=()=>void stop();ui.exp.onclick
 ui.markC.onclick=()=>pressLabel('CONTACT');ui.markG.onclick=()=>pressLabel('GEST');if(ui.markF)ui.markF.onclick=pressFalse;ui.undo.onclick=()=>{if(s?.manual?.length){s.manual.pop();if(s.mode==='ble400')saveManifest(s);render(true);}};
 ui.import.onchange=chooseFile;ui.mode.onchange=()=>{say(ui.mode.value==='ble400'?'LIVE RAW 400 Hz — zalecany firmware V29.2.8, BLE RAW characteristic 0004.':'REPLAY RAW400 z CSV','info');controls();};
 window.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&s?.state==='recording'){void stop('PAGE_HIDDEN');say('Aplikacja ukryta. Zatrzymano sesję, by nie ukrywać braków pomiaru.','warn');}});
-window.GazelaSessionV65=Object.freeze({version:'V65.6.7_V3_SHADOW_DIAGNOSTIC_AUDIO',onRawPacket,onStreamMessage,onConnectionChanged:controls,onStreamStopped:msg=>{if(s&&s.mode==='ble400'&&s.state==='stopping'){s.firmwareStop=msg;s.stopAckSeen=true;const fields=msg.split(',');const end=Number(fields[9]);if(Number.isSafeInteger(end)&&end>0)s.finalExpectedSeq=end;s.drainStatus={...(s.drainStatus||{}),state:'finished',pendingAtAck:Number(fields[6]),sentSamples:Number(fields[2])};s.diagnostics.push({kind:'FIRMWARE_STOP_STATUS',message:msg});s.stopResolver?.('ACK_OK');}},onBLEDisconnect:()=>{if(s?.mode==='ble400'&&s.state==='recording')void stop('BLE_DISCONNECTED');},state:()=>s?{state:s.state,mode:s.mode,samples:s.samples,gaps:s.gaps,missing:s.missingSamples,crc:s.crcErrors,events:s.events.length,manual:s.manual.length}:null});
+window.GazelaSessionV65=Object.freeze({version:'V65.7.0-R2_BLE_LINK_INTEGRATION',onRawPacket,onStreamMessage,onConnectionChanged:controls,onStreamStopped:msg=>{if(s&&s.mode==='ble400'&&s.state==='stopping'){const fields=msg.split(',');if(fields.length<10||!fields.slice(2,10).every(x=>/^\d+$/.test(x))||Number(fields[9])<=0||s.startSequence==null||Number(fields[2])<=0){s.diagnostics.push({kind:'STOP_ACK_REJECTED',message:msg});return;}s.firmwareStop=msg;s.stopAckSeen=true;const end=Number(fields[9]);if(Number.isSafeInteger(end)&&end>0)s.finalExpectedSeq=end;s.drainStatus={...(s.drainStatus||{}),state:'finished',pendingAtAck:Number(fields[6]),sentSamples:Number(fields[2])};s.diagnostics.push({kind:'FIRMWARE_STOP_STATUS',message:msg});s.stopResolver?.('ACK_OK');}},onBLEDisconnect:()=>{if(s?.mode==='ble400'&&s.state==='recording')void stop('BLE_DISCONNECTED');},state:()=>s?{state:s.state,mode:s.mode,samples:s.samples,gaps:s.gaps,missing:s.missingSamples,crc:s.crcErrors,events:s.events.length,manual:s.manual.length}:null});
 if(ui.soundVolume){
  try{const saved=Number(localStorage.getItem('gazela_v655_audio_level'));
    ui.soundVolume.value=Number.isFinite(saved)&&saved>=0&&saved<=100?String(saved):'100';
@@ -6176,3 +6186,124 @@ for(const el of document.querySelectorAll('#gazelaTxPanel [data-tx-level]')){
 }
 document.getElementById('gazelaTxRead')?.addEventListener('click',()=>void gazelaTxSend('?'));
 gazelaTxRefresh();
+
+// GAZELA V65.7.0 LINK INTEGRATION R1 — append after the existing V65.6.8 engine.
+// Never run a second BLE connection. Use the existing GATT serialization chain.
+(function gazelaLinkIntegrationR1(){
+  'use strict';
+  const root=document.getElementById('gazelaLinkPanel');if(!root)return;
+  const SHORT='7a1e0013-5a9a-4c71-9b3a-47415a5a0001',FULL='7a1e0012-5a9a-4c71-9b3a-47415a5a0001';
+  const el=id=>document.getElementById(id),copy=v=>v==null?null:JSON.parse(JSON.stringify(v));
+  const gl={transport:null,support:null,shortChar:null,fullChar:null,header:null,detail:null,read:null,pending:null,after:null,token:0,lastRead:0,log:[],error:'',capture:false,postDeadline:0};
+  const phy=n=>({1:'LE 1M',2:'LE 2M',3:'LE CODED'}[n]||'—');
+  const opName=n=>({B:'B1',1:'LE 1M',2:'LE 2M',3:'CODED prefer S=2',4:'CODED prefer S=8'}[n]||'—');
+  const result=n=>({0:'IDLE',1:'NEGOTIATING',2:'VERIFIED',3:'HCI ERROR',4:'REFUSED / UNSUPPORTED',5:'TIMEOUT — RECONNECT',6:'MISMATCH',7:'UNAVAILABLE',8:'PARTIAL B1'}[n]||'UNKNOWN');
+  const activeTransport=()=>bleTransport?.running&&bleTransport?.device?.gatt?.connected?bleTransport:null;
+  const busy=()=>gazelaTxBusy();
+  const canRead=t=>t&&t===gl.transport&&t===activeTransport()&&!t.gattWriteQueueClosed&&!busy()&&!gazelaTxUi.pending&&document.visibilityState!=='hidden';
+  const dbm=n=>n===null||n===127||n===undefined?'—':`${n>0?'+':''}${n} dBm`;
+  const number=n=>Number.isFinite(n)?n.toLocaleString('pl-PL'):'—';
+  const ms=n=>Number.isFinite(n)?`${(n/1000).toFixed(2)} ms`:'—';
+  const stat=(id,value)=>{const a=el(id);if(a&&a.textContent!==String(value))a.textContent=String(value);};
+  function log(kind,value){gl.log.push({at:new Date().toISOString(),kind,value:copy(value)});if(gl.log.length>600)gl.log.shift();}
+  function decodeHeader(v){
+    if(v.byteLength!==20||v.getUint8(0)!==0x47||v.getUint8(1)!==0x4c||v.getUint8(2)!==2)throw Error('Nieprawidłowy krótki status GAZELA (20 B).');
+    const f=v.getUint8(3);return {flags:f,valid:!!(f&1),busy:!!(f&2),locked:!!(f&4),b1:!!(f&8),ciKnown:!!(f&16),dleKnown:!!(f&32),rawValid:!!(f&64),phyEventReady:!!(f&128),token:v.getUint16(4,true),op:String.fromCharCode(v.getUint8(6)),result:v.getUint8(7),generation:v.getUint32(8,true),uptimeMs:v.getUint32(12,true),txPhy:v.getUint8(16),rxPhy:v.getUint8(17),localMask:v.getUint8(18),phase:v.getUint8(19)};
+  }
+  function decodeDetail(v){
+    if(v.byteLength!==240||v.getUint8(0)!==0x47||v.getUint8(1)!==0x4c||v.getUint8(2)!==1)throw Error('Rozszerzony status ma nieprawidłową długość lub wersję.');
+    const u16=o=>v.getUint16(o,true),u32=o=>v.getUint32(o,true),u8=o=>v.getUint8(o),i8=o=>v.getInt8(o),f=u8(3);
+    const d={flags:f,generation:u32(8),uptimeMs:u32(12),ciMs:f&16?u16(16)*1.25:null,latency:f&16?u16(18):null,timeoutMs:f&16?u16(20)*10:null,mtu:u16(22)||null,txOctets:f&32?u16(24):null,txTimeUs:f&32?u16(26):null,rxOctets:f&32?u16(28):null,rxTimeUs:f&32?u16(30):null,txPhy:u8(32),rxPhy:u8(33),localMask:u8(34),rssi:u8(36)===1?i8(35):null,rssiQuality:['NA','VALID','SUSPECT_ZERO'][u8(36)]||'NA',txPower:i8(37)===127?null:i8(37),afh:u8(38)===255?null:u8(38),disconnectReason:u8(39)===255?null:u8(39),map:Array.from({length:5},(_,i)=>u8(40+i).toString(16).padStart(2,'0')).join('').toUpperCase(),phase:u8(45),hciStatus:u8(46),radio:{rxOK:u32(48),rxCRC:u32(52),rxTimeout:u32(56),txOK:u32(60),errData:u32(64)},scheduler:{llWatermarkUs:u16(145),schWatermarkUs:u16(152),delayLoadWatermark:u16(154),delayLoadTotal:u32(224)},rawSubscribed:!!u8(147),raw:null};
+    if(f&64)d.raw={reason:u8(47),durationMs:u32(68),enqueued:u32(72),submitted:u32(76),dropped:u32(80),pending:u32(84),peak:u32(88),failedWrites:u32(92),fifoMax:u16(96),fifoFull:u16(98),pairReadErrors:u32(100),acqGapUs:u32(104),writeMaxUs:u32(108),radioCRC:u8(178)?u32(112):null,radioTimeout:u8(178)?u32(116):null,pumpGapUs:u32(120),parserErrors:u32(124),pairMismatches:u32(128),snapshotErrors:u32(132),fifoNear:u32(136),radioErrData:u8(178)?u32(140):null,configChanged:!!u8(144),submittedFrames:u32(148),generation:u32(156),rssiValid:u32(160),rssiSuspectZero:u32(164),rssiNA:u32(168),rssiMin:i8(172)===127?null:i8(172),rssiMax:i8(173)===127?null:i8(173),afhMin:u8(174)===255?null:u8(174),afhMax:u8(174)===255?null:u8(175),rssiMean:v.getInt16(176,true)===32767?null:v.getInt16(176,true)/100,startTxPhy:u8(179),startRxPhy:u8(180),startTxPower:i8(181)===127?null:i8(181),startMtu:u16(182)||null,acqMaxUs:u32(184),pumpSlots:u32(188),startSequence:u32(192),acceptedEndExclusive:u32(196),captureMs:u32(200),fifoLengthErrors:u32(204),fifoReadErrors:u32(208),parserWarnings:u32(212),radioRxOK:u8(178)?u32(216):null,radioTxOK:u8(178)?u32(220):null,avgWriteUs:u32(228),avgAcceptGapUs:u32(232),maxAcceptGapUs:u32(236)};
+    return d;
+  }
+  function syncTransport(){
+    const t=activeTransport();if(t===gl.transport)return;
+    if(gl.transport)log('DISCONNECTED',{generation:gl.header?.generation??null});
+    gl.transport=t;gl.support=null;gl.shortChar=null;gl.fullChar=null;gl.header=null;gl.detail=null;gl.pending=null;gl.after=null;gl.read=null;gl.error='';gl.lastRead=0;
+    if(t)log('CONNECTED',null);
+  }
+  function linkBlocked(){const t=activeTransport();if(!t)return false;if(t!==gl.transport)return true;if(gl.support===false)return false;return gl.support===null||!gl.header?.valid||!!gl.header.busy||!!gl.header.locked||!!gl.pending||!!gl.after;}
+  function txBlocked(){return linkBlocked();}
+  function snapshot(){return gl.header?copy({readAt:new Date(gl.lastRead).toISOString(),header:gl.header,detail:gl.detail}):null;}
+  function list(id,rows){const d=el(id);if(!d)return;const f=document.createDocumentFragment();for(const [k,v] of rows){const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=String(v??'—');f.append(a,b);}d.replaceChildren(f);}
+  function render(){
+    const h=gl.header,d=gl.detail,t=gl.transport,recording=busy();const lock=!t||!h?.valid||h.busy||h.locked||!!gl.pending||!!gl.after||recording||!!gazelaTxUi.pending;
+    let badge='DISCONNECTED',state='idle',message='Połącz GAZELA SENSOR.';
+    if(t){
+      if(recording){badge='RAW / CAPTURE';message='Pomiar lub transfer aktywny. Odczyty GATT wstrzymane; parametry pokazane są ostatnim snapshotem.';state='warn';}
+      else if(gl.support===false){badge='LEGACY';message='Brak nowej charakterystyki. Dotychczasowy SENSOR LAB pozostaje dostępny; PHY wymaga V29.3.0.';state='warn';}
+      else if(h?.locked){badge='RECONNECT';message='Niepotwierdzona negocjacja. Rozłącz i połącz przed zmianą lub kolejnym pomiarem.';state='error';}
+      else if(gl.pending||h?.busy){badge='NEGOTIATING';message=`Trwa ${opName(gl.pending?.op||h?.op)}. Faza ${h?.phase??'—'}. Odczekaj na potwierdzenie kontrolera; odstęp między zmianami 10 s.`;state='warn';}
+      else if(!h?.valid){badge='WAITING';message=gl.error||'Oczekiwanie na zweryfikowany stan połączenia.';state='warn';}
+      else if(gl.after){badge='POST RAW';message='Pobieranie podsumowania zakończonej sesji.';state='warn';}
+      else if(h.b1){badge='B1 VERIFIED';message='Rzeczywiste parametry odpowiadają B1. Możesz uruchomić test RAW12.';state='ok';}
+      else{badge='LINK / NON-B1';message='Łącze aktywne, konfiguracja różna od B1. Zapisz warunki przed testem. PHY eksperymentalne.';state='warn';}
+      if(gl.error&&!recording)message+=' '+gl.error;
+    }
+    stat('glr1Badge',badge);el('glr1Badge').dataset.state=state;stat('glr1Status',message);
+    stat('glr1TxPhy',phy(h?.txPhy));stat('glr1RxPhy',phy(h?.rxPhy));stat('glr1Rssi',d?.rssiQuality==='SUSPECT_ZERO'?'SUSPECT_ZERO':dbm(d?.rssi));stat('glr1Afh',d?.afh==null?'—':`${d.afh} / 37`);stat('glr1Ci',d?.ciMs==null?'—':`${d.ciMs} ms`);stat('glr1Mtu',d?.mtu==null?'—':`${d.mtu} B / ${d.rawSubscribed?'ON':'OFF'}`);stat('glr1Dle',d?.txOctets==null?'—':`${d.txOctets} / ${d.rxOctets} B`);stat('glr1Power',dbm(d?.txPower));
+    stat('glr1Request',`Żądanie: ${opName(gl.pending?.op||h?.op)} • ${gl.pending?'PENDING':result(h?.result??0)}`);
+    stat('glr1Freshness',gl.lastRead?`Snapshot: ${new Date(gl.lastRead).toLocaleTimeString()} • GEN ${h?.generation??'—'}`:'Odczyt: —');
+    for(const a of root.querySelectorAll('[data-glr1-op]')){const mode=a.dataset.glr1Op,mask=mode==='2'?2:['3','4'].includes(mode)?4:1;const supported=mode==='B'||mode==='1'||(h?.phyEventReady&&!!(h.localMask&mask));a.disabled=lock||!supported;a.setAttribute('aria-pressed',String((mode==='1'&&h?.txPhy===1&&h?.rxPhy===1)||(mode==='2'&&h?.txPhy===2&&h?.rxPhy===2)||(mode==='B'&&!!h?.b1)));}
+    el('glr1Read').disabled=!t||recording||!!gl.read||!!gazelaTxUi.pending;el('glr1Export').disabled=!gl.log.length;
+    if(d){list('glr1Radio', [['Generation / uptime',`${d.generation} / ${number(d.uptimeMs)} ms`],['Latency / supervision',`${d.latency??'—'} / ${d.timeoutMs??'—'} ms`],['DLE TX / RX time',`${d.txTimeUs??'—'} / ${d.rxTimeUs??'—'} µs`],['RSSI quality',d.rssiQuality],['AFH map',d.afh==null?'—':d.map],['Last disconnect (HCI)',d.disconnectReason==null?'—':'0x'+d.disconnectReason.toString(16).padStart(2,'0')],['RX OK',number(d.radio.rxOK)],['RX CRC',number(d.radio.rxCRC)],['RX TIMEOUT',number(d.radio.rxTimeout)],['TX OK',number(d.radio.txOK)],['ERR DATA',number(d.radio.errData)],['LL / scheduler watermark',`${d.scheduler.llWatermarkUs} / ${d.scheduler.schWatermarkUs} µs`],['Delay load watermark / total',`${number(d.scheduler.delayLoadWatermark)} / ${number(d.scheduler.delayLoadTotal)}`],['Local PHY mask / HCI PHY event',`${d.localMask} / ${h?.phyEventReady?'OK':'UNAVAILABLE'}`]]);}
+    else list('glr1Radio',[['Stan','Brak pełnego snapshotu']]);
+    const r=d?.raw;
+    if(r){const balance=r.enqueued===r.submitted+r.dropped+r.pending;list('glr1Raw',[['Generation / zakończenie',`${r.generation} / ${({1:'STOP',2:'DRAIN TIMEOUT',3:'ABORT'}[r.reason]||'—')}`],['Czas akwizycji / z DRAIN',`${(r.captureMs/1000).toFixed(2)} / ${(r.durationMs/1000).toFixed(2)} s`],['Średnia publikacja MCU',r.captureMs?`${(r.enqueued*1000/r.captureMs).toFixed(2)} Hz`:'—'],['Próbki dodane do kolejki',number(r.enqueued)],['Próbki zaakceptowane przez BLE',number(r.submitted)],['Ramki zaakceptowane przez BLE',number(r.submittedFrames)],['Utracone w RAM / pending',`${number(r.dropped)} / ${number(r.pending)}`],['Bilans kolejki',balance?'PASS':'MISMATCH'],['Peak / pojemność',`${number(r.peak)} / 1024 próbek`],['Nieudane writeValue',number(r.failedWrites)],['FIFO max / full',`${r.fifoMax} B / ${r.fifoFull}`],['FIFO near-full / snapshot errors',`${r.fifoNear} / ${r.snapshotErrors}`],['Błędy par / parser / mismatch',`${r.pairReadErrors} / ${r.parserErrors} / ${r.pairMismatches}`],['FIFO length / read / parser warnings',`${r.fifoLengthErrors} / ${r.fifoReadErrors} / ${r.parserWarnings}`],['Max przerwa ACQ',ms(r.acqGapUs)],['Max czas ACQ',ms(r.acqMaxUs)],['writeValue średnia / max',`${ms(r.avgWriteUs)} / ${ms(r.writeMaxUs)}`],['Odstęp akceptacji średni / max',`${ms(r.avgAcceptGapUs)} / ${ms(r.maxAcceptGapUs)}`],['Max przerwa PUMP / slots',`${ms(r.pumpGapUs)} / ${number(r.pumpSlots)}`],['RX CRC / RX TIMEOUT Δ',`${number(r.radioCRC)} / ${number(r.radioTimeout)}`],['RX OK / TX OK / ERR DATA Δ',`${number(r.radioRxOK)} / ${number(r.radioTxOK)} / ${number(r.radioErrData)}`],['RSSI średnia / min / max',`${dbm(r.rssiMean)} / ${dbm(r.rssiMin)} / ${dbm(r.rssiMax)}`],['RSSI valid / suspect / NA',`${r.rssiValid} / ${r.rssiSuspectZero} / ${r.rssiNA}`],['AFH min–max',r.afhMin==null?'—':`${r.afhMin}–${r.afhMax} / 37`],['PHY / TX na starcie',`${phy(r.startTxPhy)} / ${phy(r.startRxPhy)} • ${dbm(r.startTxPower)}`],['Zmiana konfiguracji w sesji',r.configChanged?'TAK — sprawdź log':'Nie zaobserwowano'],['SEQ pierwszy / zaakceptowany koniec (exclusive)',`${r.startSequence} / ${r.acceptedEndExclusive}`]]);}
+    else list('glr1Raw',[['Stan','Brak ostatniego raportu RAW']]);
+  }
+  function refreshExistingControls(){try{gazelaTxRefresh();window.GazelaSessionV65?.onConnectionChanged();}catch(e){console.warn('GAZELA LINK refresh',e);}}
+  function attachAfter(){
+    const a=gl.after,r=gl.detail?.raw;if(!a||!r)return;
+    if(a.transport!==gl.transport){gl.after=null;return;}
+    const generation=a.ref.bleLinkBefore?.header?.generation;
+    if(a.ref.startSequence!==r.startSequence||generation!==r.generation)return;
+    a.ref.bleLinkAfter=snapshot();a.ref.diagnostics.push({kind:'BLE_LINK_END_SNAPSHOT',snapshot:a.ref.bleLinkAfter});
+    // Receiver-side SEQ/CRC/STOP remains authoritative. Never overwrite integrity.
+    a.ref.bleLinkAudit={senderEnqueued:r.enqueued,senderSubmitted:r.submitted,senderDropped:r.dropped,senderPending:r.pending,receiverSamples:a.ref.samples,missingSamples:a.ref.missingSamples,crcErrors:a.ref.crcErrors,decoderErrors:a.ref.decoderErrors,linkChanged:r.configChanged,senderBalance:r.enqueued===r.submitted+r.dropped+r.pending,endToEndComplete:!!a.ref.stopIntegrity?.complete&&r.reason===1&&r.enqueued===r.submitted&&r.submitted===a.ref.samples&&r.dropped===0&&r.pending===0};
+    gl.after=null;try{a.save(a.ref);}catch(e){console.warn('GAZELA LINK manifest',e);}
+    log('RAW_END_MATCHED',{sessionId:a.ref.id,audit:a.ref.bleLinkAudit});
+  }
+  async function read(){
+    syncTransport();const t=gl.transport;if(!canRead(t)||gl.read||gl.support===false)return;
+    const task=t.gattWriteTail.then(async()=>{
+      if(!canRead(t))return null;
+      if(!gl.shortChar){try{const ch=await t.controlService.getCharacteristic(SHORT);if(t!==gl.transport||t!==activeTransport())return null;gl.shortChar=ch;}catch(e){if(e.name==='NotFoundError'&&t===gl.transport){gl.support=false;return null;}throw e;}}
+      if(!canRead(t))return null;
+      let h=decodeHeader(await gl.shortChar.readValue());if(t!==activeTransport()||t!==gl.transport)return null;
+      gl.support=true;let d=null,err='';
+      if(canRead(t)){try{if(!gl.fullChar){const ch=await t.controlService.getCharacteristic(FULL);if(t!==gl.transport||t!==activeTransport())return null;gl.fullChar=ch;}if(canRead(t)){const v=await gl.fullChar.readValue();d=decodeDetail(v);if(d.generation!==h.generation)d=null;else if(d.uptimeMs!==h.uptimeMs){const a=new Uint8Array(20);a.set(new Uint8Array(v.buffer,v.byteOffset,16));a[2]=2;a[16]=d.txPhy;a[17]=d.rxPhy;a[18]=d.localMask;a[19]=d.phase;h=decodeHeader(new DataView(a.buffer));}}}catch(e){err='Pełny raport niedostępny: '+e.message;}}
+      return {h,d,err};
+    });
+    gl.read=task;t.gattWriteTail=task.catch(()=>{});
+    try{const a=await task;if(t!==gl.transport||t!==activeTransport())return;if(a){gl.header=a.h;gl.detail=a.d;gl.error=a.err;gl.lastRead=Date.now();log('SNAPSHOT',snapshot());
+      if(gl.pending&&a.h.token===gl.pending.token&&!a.h.busy&&a.h.result!==1){log('REQUEST_RESULT',{op:gl.pending.op,result:a.h.result,actualTx:a.h.txPhy,actualRx:a.h.rxPhy});gl.pending=null;}
+      if(gl.pending&&Date.now()>gl.pending.deadline)gl.error='Brak dopasowanego potwierdzenia. Rozłącz i połącz ponownie; nie ponawiaj żądania w ciemno.';
+      if(!busy()&&!gazelaTxUi.pending&&a.d?.txPower!=null&&!a.h.busy){gazelaTxUi.verified=a.d.txPower;if([0,4,8].includes(a.d.txPower))gazelaTxUi.selected=a.d.txPower;gazelaTxUi.message='Odczyt kontrolera BLE LINK, nie pomiar RF.';}
+      attachAfter();
+    }}catch(e){if(t===gl.transport){gl.error='Błąd odczytu: '+e.message;gl.header=null;gl.detail=null;gl.lastRead=0;}}
+    finally{if(gl.read===task)gl.read=null;if(t===gl.transport){render();refreshExistingControls();}}
+  }
+  async function request(op){
+    syncTransport();const t=gl.transport;if(!t||linkBlocked()||busy()||gazelaTxUi.pending)return;
+    const token=gl.token=gl.token%65535+1,p={op,token,deadline:Date.now()+95000};gl.pending=p;gl.error='';log('REQUEST',{op,token});render();refreshExistingControls();
+    try{const ok=await t.send(`LK${op},${token}`,()=>gl.pending===p&&t===activeTransport()&&!busy()&&!gazelaTxUi.pending);if(!ok)throw Error('Pominięta komenda');}
+    catch(e){if(gl.pending===p&&t===gl.transport){gl.error='Niepewny wynik zapisu: '+e.message+'. Sprawdź status / reconnect.';}}
+    if(t===gl.transport)void read();
+  }
+  function afterSession(ref,save){if(ref.mode!=='ble400'||!gl.transport||gl.support!==true||ref.startSequence==null)return;gl.after={ref,save,transport:gl.transport};gl.postDeadline=Date.now()+10000;}
+  function tick(){const previous=gl.transport;syncTransport();const capture=busy();const changed=gl.capture!==capture||previous!==gl.transport;gl.capture=capture;
+    if(gl.after&&Date.now()>gl.postDeadline){gl.after=null;gl.error='Raport po STOP nie został dopasowany do sesji; użyj eksportu LINK/USB.';render();refreshExistingControls();}
+    if(changed){render();if(!capture)refreshExistingControls();}
+    if(!gl.transport||capture||gazelaTxUi.pending||gl.read||gl.support===false)return;
+    if(gl.support===null||gl.pending||gl.header?.busy||gl.after||!gl.header?.valid||el('glr1Auto').checked){if(Date.now()-gl.lastRead>1800)void read();}
+  }
+  for(const a of root.querySelectorAll('[data-glr1-op]'))a.addEventListener('click',()=>void request(a.dataset.glr1Op));
+  el('glr1Read').addEventListener('click',()=>void read());
+  el('glr1Export').addEventListener('click',()=>{const blob=new Blob([JSON.stringify({version:'V65.7.0-R2',snapshots:gl.log,current:snapshot(),note:'Cumulative controller counters; raw delta separate. S=2/S=8 preference only.'},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='GAZELA_LINK_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);});
+  window.GazelaLinkR1=Object.freeze({startBlocked:linkBlocked,txBlocked,snapshot,afterSession,postPending:()=>!!gl.after,benchmarkEnabled:()=>!!el('glr1Benchmark')?.checked,guardStart:cmd=>{if(/^(P12|U8|U12|[CcSs])$/.test(cmd)&&linkBlocked())throw Error('BLE LINK: poczekaj na weryfikację konfiguracji lub wykonaj reconnect.');}});
+  render();setInterval(tick,1000);
+})();
+
+
